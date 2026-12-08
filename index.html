@@ -561,13 +561,8 @@ function isVaultPartCompatible(part, category, board){
 function renderVaultSuggestions(category='', row=null){
  const dl=$('vaultPartSuggestions');
  if(!dl)return;
- const key=normalizeCompatText(category);
- const board=getSelectedMainboard();
- const matches=vaultParts.filter(p=>{
-  const d=p.data?.part||{};
-  const cat=normalizeCompatText(d.category);
-  return (!key || cat.includes(key)) && isVaultPartCompatible(p,category,board);
- });
+ // Hiển thị toàn bộ linh kiện trong kho, không lọc theo nhóm hoặc tương thích mainboard.
+ const matches=vaultParts;
  dl.innerHTML=matches.map(p=>{
   const d=p.data?.part||{};
   const label=d.name||p.name||'';
