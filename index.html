@@ -182,7 +182,7 @@ td.total{font-weight:800;text-align:right;white-space:nowrap}
   </div>
   <div class="tablewrap">
    <table id="partsTable">
-    <thead><tr><th style="width:48px">STT</th><th style="width:105px">LINH KIỆN</th><th>CHI TIẾT / MODEL</th><th style="width:105px">HÌNH THỨC</th><th style="width:65px">BH</th><th style="width:55px">SL</th><th style="width:125px">ĐƠN GIÁ</th><th style="width:135px">THÀNH TIỀN</th><th class="no-print hide-print">XÓA</th></tr></thead>
+    <thead><tr><th style="width:48px">STT</th><th style="width:105px">LINH KIỆN</th><th>CHI TIẾT / MODEL</th><th style="width:105px">HÌNH THỨC</th><th style="width:100px">BẢO HÀNH</th><th style="width:55px">SL</th><th style="width:125px">ĐƠN GIÁ</th><th style="width:135px">THÀNH TIỀN</th><th class="no-print hide-print">XÓA</th></tr></thead>
     <tbody id="partsBody"></tbody>
    </table>
   </div>
@@ -337,7 +337,12 @@ function addRow(item={}){
  $('partsBody').appendChild(tr);
  tr.querySelectorAll('input').forEach(inp=>inp.addEventListener('input',()=>{calc();}));
  tr.querySelector('.category').addEventListener('input',()=>filterVaultSuggestionsFromRow(tr));
- tr.querySelector('.name').addEventListener('focus',()=>filterVaultSuggestionsFromRow(tr));
+ const modelInput=tr.querySelector('.name');
+ // Tự bôi đen model hiện tại khi bấm vào ô để nhập/chọn model khác mà không cần xóa trước.
+ modelInput.addEventListener('focus',()=>{
+  filterVaultSuggestionsFromRow(tr);
+  setTimeout(()=>modelInput.select(),0);
+ });
  tr.querySelector('.name').addEventListener('change',e=>applyVaultSelection(e.target));
  tr.querySelector('.name').addEventListener('keydown',e=>{
   if(e.key==='Enter'){e.preventDefault();applyVaultSelection(e.target);}
@@ -507,14 +512,61 @@ async function loadVaultParts(showError=false){
  }
 }
 
-function renderVaultSuggestions(category=''){
+function normalizeCompatText(value){
+ return String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ');
+}
+function getSelectedMainboard(){
+ const mainRow=[...$('partsBody').querySelectorAll('tr')].find(tr=>{
+  const cat=normalizeCompatText(tr.querySelector('.category')?.value);
+  return cat==='MAIN' || cat.includes('MAINBOARD') || cat.includes('MAIN');
+ });
+ return mainRow?mainRow.querySelector('.name')?.value.trim()||'':'';
+}
+function getBoardCompatibility(boardName){
+ const n=normalizeCompatText(boardName);
+ if(!n)return {socket:'',ram:''};
+ let socket='',ram='';
+ if(/\\b(H510|B560|Z590|B460|H470)\\b/.test(n))socket='LGA1200';
+ else if(/\\b(H610|B660|B760|H670|Z690|Z790)\\b/.test(n))socket='LGA1700';
+ else if(/\\b(A520|B450|B550|X570|A320|B350|X470)\\b/.test(n))socket='AM4';
+ else if(/\\b(A620|B650|X670|X870)\\b/.test(n))socket='AM5';
+ if(/\\b(D4|DDR4)\\b/.test(n))ram='DDR4';
+ else if(/\\b(D5|DDR5)\\b/.test(n))ram='DDR5';
+ return {socket,ram};
+}
+function getPartCompatibility(part){
+ const n=normalizeCompatText(part?.name||'');
+ const cat=normalizeCompatText(part?.category||'');
+ let socket='',ram='';
+ if(cat.includes('CPU')){
+  if(/\\b(12100|12400|12600|12700|12900|13100|13400|13500|13600|13700|13900|14100|14400|14500|14600|14700|14900)\\b/.test(n))socket='LGA1700';
+  else if(/\\b(10100|10400|10500|10600|10700|10900|11400|11500|11600|11700|11900)\\b/.test(n))socket='LGA1200';
+  else if(/\\b(RYZEN|R[3579])\\b/.test(n) && /\\b(1000|2000|3000|4000|5000)\\b/.test(n))socket='AM4';
+  else if(/\\b(7500F|7600|7700|7800X3D|7900|7950X|8000|9000)\\b/.test(n))socket='AM5';
+ }else if(cat.includes('RAM')){
+  if(/DDR\\s*4|\\bD4\\b/.test(n))ram='DDR4';
+  else if(/DDR\\s*5|\\bD5\\b/.test(n))ram='DDR5';
+ }
+ return {socket,ram};
+}
+function isVaultPartCompatible(part, category, board){
+ const cat=normalizeCompatText(category);
+ if(!cat || !(cat.includes('CPU')||cat.includes('RAM')))return true;
+ const boardCompat=getBoardCompatibility(board);
+ const partCompat=getPartCompatibility(part.data?.part||{});
+ if(cat.includes('CPU') && boardCompat.socket && partCompat.socket && boardCompat.socket!==partCompat.socket)return false;
+ if(cat.includes('RAM') && boardCompat.ram && partCompat.ram && boardCompat.ram!==partCompat.ram)return false;
+ return true;
+}
+function renderVaultSuggestions(category='', row=null){
  const dl=$('vaultPartSuggestions');
  if(!dl)return;
- const key=String(category||'').trim().toLocaleLowerCase('vi');
+ const key=normalizeCompatText(category);
+ const board=getSelectedMainboard();
  const matches=vaultParts.filter(p=>{
   const d=p.data?.part||{};
-  const cat=String(d.category||'').trim().toLocaleLowerCase('vi');
-  return !key || cat.includes(key);
+  const cat=normalizeCompatText(d.category);
+  return (!key || cat.includes(key)) && isVaultPartCompatible(p,category,board);
  });
  dl.innerHTML=matches.map(p=>{
   const d=p.data?.part||{};
@@ -524,7 +576,7 @@ function renderVaultSuggestions(category=''){
 }
 function filterVaultSuggestionsFromRow(row){
  const category=row?.querySelector('.category')?.value||'';
- renderVaultSuggestions(category);
+ renderVaultSuggestions(category,row);
 }
 function applyVaultSelection(input){
  const selected=String(input.value||'').trim().toLocaleLowerCase('vi');
@@ -548,7 +600,7 @@ function renderVaultParts(){
  if(!vaultParts.length){el.innerHTML='<div class="empty">Kho chưa có linh kiện. Hãy nhập thông tin phía trên rồi nhấn “Lưu linh kiện”.</div>';return;}
  el.innerHTML=vaultParts.map(p=>{
   const d=p.data?.part||{};
-  return `<div class="history-item"><div><strong>${esc(d.category||'LINH KIỆN')} · ${esc(d.name||p.name||'')}</strong><small>BH: ${esc(d.warranty||'Chưa ghi')} · ${money(Number(d.price)||0)} đ</small></div><div class="toolbar" style="margin:0"><button class="green" onclick="useVaultPart('${esc(p.local_id)}')">＋ Thêm vào báo giá</button><button class="secondary" onclick="editVaultPart('${esc(p.local_id)}')">Sửa</button><button class="danger" onclick="deleteVaultPart('${esc(p.local_id)}')">Xóa</button></div></div>`;
+  return `<div class="history-item"><div><strong>${esc(d.category||'LINH KIỆN')} · ${esc(d.name||p.name||'')}</strong><small>Bảo hành: ${esc(d.warranty||'Chưa ghi')} · ${money(Number(d.price)||0)} đ</small></div><div class="toolbar" style="margin:0"><button class="green" onclick="useVaultPart('${esc(p.local_id)}')">＋ Thêm vào báo giá</button><button class="secondary" onclick="editVaultPart('${esc(p.local_id)}')">Sửa</button><button class="danger" onclick="deleteVaultPart('${esc(p.local_id)}')">Xóa</button></div></div>`;
  }).join('');
 }
 async function saveVaultPart(){
@@ -839,7 +891,7 @@ function exportJPG(mode='7'){
  c.fillText(fit(q.customerInfo||'',570,'22px Arial'),990,347);
  // seven-column quote table
  const cols=isFour?[22,100,285,1040,1370,1578]:[22,100,285,790,920,1020,1105,1325,1578];
- const headers=isFour?['STT','LINH KIỆN','CHI TIẾT / MODEL','HÌNH THỨC','BH']:['STT','LINH KIỆN','CHI TIẾT / MODEL','HÌNH THỨC','BH','SL','ĐƠN GIÁ','THÀNH TIỀN'];
+ const headers=isFour?['STT','LINH KIỆN','CHI TIẾT / MODEL','HÌNH THỨC','BẢO HÀNH']:['STT','LINH KIỆN','CHI TIẾT / MODEL','HÌNH THỨC','BẢO HÀNH','SL','ĐƠN GIÁ','THÀNH TIỀN'];
  c.fillStyle=grad(22,headerY,W-44,tableHeaderH,'#111','#292929');c.fillRect(22,headerY,W-44,tableHeaderH);
  c.strokeStyle=gold;c.lineWidth=2;c.strokeRect(22,headerY,W-44,tableHeaderH);
  c.fillStyle=gold;c.font='bold 25px Arial';c.textAlign='center';
